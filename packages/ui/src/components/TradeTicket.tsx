@@ -104,6 +104,28 @@ export type TradeTicketProps = Omit<ComponentProps<"form">, "onSubmit" | "childr
 const leveragePresets = [1, 5, 10, 20];
 const CENT_SHARES_PER_SHARE = 100;
 
+const isValidCents = (value: number) => Number.isFinite(value) && value >= 0;
+
+/** A server preview with non-finite or negative cent fields is ignored, so local estimates are shown instead of NaN/Infinity pts. */
+function normalizedSellPreview(preview?: TradeTicketSellPreview): TradeTicketSellPreview | undefined {
+  return preview && isValidCents(preview.grossProceedsCents) && isValidCents(preview.feeCents) && isValidCents(preview.netProceedsCents)
+    ? preview
+    : undefined;
+}
+
+function normalizedPerpPreview(preview?: TradeTicketPerpPreview): TradeTicketPerpPreview | undefined {
+  if (!preview || !isValidCents(preview.entryPriceCents) || !isValidCents(preview.liquidationPriceCents) || !isValidCents(preview.feeCents)) {
+    return undefined;
+  }
+  return { ...preview, priceImpactBps: Number.isFinite(preview.priceImpactBps) ? preview.priceImpactBps : 0 };
+}
+
+/** Blank labels are treated as absent rather than rendering empty rows or alerts. */
+const trimmedLabel = (value?: string) => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+};
+
 function PerpLeverageControl({
   leverageId,
   leverage,
@@ -482,6 +504,13 @@ export function TradeTicket({
   const [amount, setAmount] = useState(defaultAmount);
   const [leverage, setLeverage] = useState(Math.min(cappedMaxLev, Math.max(1, defaultLeverage)));
 
+  const validSellPreview = normalizedSellPreview(sellPreview);
+  const validPerpPreview = normalizedPerpPreview(perpPreview);
+  const tickerLabel = trimmedLabel(ticker);
+  const markPriceLabel = trimmedLabel(markPricePts);
+  const indexPriceLabel = trimmedLabel(indexPricePts);
+  const errorLabel = trimmedLabel(error);
+
   const blocked = disabled || loading;
   const numericAmount = Number(amount);
   const validAmount = Number.isFinite(numericAmount) && numericAmount > 0;
@@ -504,8 +533,8 @@ export function TradeTicket({
     yesShares,
     noShares,
     feeBps,
-    sellPreview,
-    perpPreview,
+    sellPreview: validSellPreview,
+    perpPreview: validPerpPreview,
   });
 
   const activeHeldCentShares = predSide === "YES" ? heldYesShares : heldNoShares;
@@ -561,7 +590,7 @@ export function TradeTicket({
       <div className="flex flex-col gap-4 rounded-lg border border-border bg-background p-4 text-foreground">
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm leading-none font-semibold">{marketKind === "perp" && ticker ? `$${ticker} Perp` : "Trade Market"}</h3>
+            <h3 className="text-sm leading-none font-semibold">{marketKind === "perp" && tickerLabel ? `$${tickerLabel} Perp` : "Trade Market"}</h3>
             <span className="font-mono text-xs text-muted-foreground tabular-nums">Avail {balancePts}</span>
           </div>
           <p className="text-xs text-muted-foreground">{marketTitle}</p>
@@ -652,9 +681,9 @@ export function TradeTicket({
             activePricePct={activePricePct}
             sellNetCents={sellNetCents}
             notionalPts={notionalPts}
-            markPricePts={markPricePts}
-            indexPricePts={indexPricePts}
-            perpPreview={perpPreview}
+            markPricePts={markPriceLabel}
+            indexPricePts={indexPriceLabel}
+            perpPreview={validPerpPreview}
             feeBps={feeBps}
             estimatedFeePts={estimatedFeePts}
           />
@@ -662,7 +691,7 @@ export function TradeTicket({
           {perpBelowMinimum ? (
             <Alert variant="destructive">Notional size must be at least 10 pts (margin × leverage).</Alert>
           ) : null}
-          {error ? <Alert variant="destructive">{error}</Alert> : null}
+          {errorLabel ? <Alert variant="destructive">{errorLabel}</Alert> : null}
         </div>
 
         <div className="flex flex-col items-stretch gap-2">
